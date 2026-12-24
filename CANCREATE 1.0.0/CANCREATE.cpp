@@ -37,23 +37,42 @@ TaskHandle_t CanWatchDogTaskHandle;
  * @brief BUS_OFFになった場合に回復させるタスク
  * @details ESP32 twai_driverはエラーが256回以上引き起こされるとBUS_OFFになる。
  *          このため、BUS_OFFになったら自動的に回復するWatchDogを仕掛けることにする。
+ *          回復処理が完了するとtwai_driverはSTOPPEDになるため、twai_startで通信を再開する。
  *          回復できなければ送信をやめる
  * @param pvParameter タスクのパラメーターへのポインター
  */
 void CanWatchDog(void *pvParameter)
 {
     twai_status_info_t twai_status;
+    bool recovering = false; // このタスクが開始した回復処理の途中かどうか
     for (;;)
     {
         if (twai_get_status_info(&twai_status) == ESP_OK)
         {
             if (twai_status.state == TWAI_STATE_BUS_OFF)
             {
-                if (twai_initiate_recovery() == ESP_ERR_INVALID_STATE)
+                esp_err_t result = twai_initiate_recovery();
+                if (result == ESP_OK)
+                {
+                    recovering = true;
+                }
+                else if (result == ESP_ERR_INVALID_STATE)
                 {
                     pr_debug("[FATAL ERROR] twai driver is bus_off state and cannot recovery");
                     CAN_CREATE::_already_begin = false; // re_configureが必要
                 }
+            }
+            else if (twai_status.state == TWAI_STATE_STOPPED && recovering)
+            {
+                // 回復が完了してもRUNNINGには自動で戻らない 失敗した場合は次の周期で再試行する
+                if (twai_start() == ESP_OK)
+                {
+                    recovering = false;
+                }
+            }
+            else if (twai_status.state == TWAI_STATE_RUNNING)
+            {
+                recovering = false; // resumeやre_configureなどで既に再開されている
             }
         }
         /* ESP_OK以外は
