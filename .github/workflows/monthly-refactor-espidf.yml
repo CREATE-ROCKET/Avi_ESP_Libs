@@ -35,6 +35,7 @@ jobs:
       - name: Show tested revisions
         shell: bash
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git log -1 --format='%h %s'
           echo "ESP-IDF image: espressif/idf:${{ matrix.idf_tag }}"
 
